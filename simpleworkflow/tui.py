@@ -1090,10 +1090,18 @@ class WorkflowTui(App[None]):
 
     def _refresh_header(self) -> None:
         now = datetime.now().strftime("%H:%M:%S")
+        from .controller import describe
+
+        controller = describe(self.workdir)
+        self.query_one("#summary", Static).tooltip = controller or "No detached controller metadata"
+        controller_label = ""
+        if controller:
+            controller_label = escape(controller.split(" · log=", 1)[0]) + "   "
         self.query_one("#summary", Static).update(
             f"[bold]{escape(self.snapshot.workflow_name)}[/bold]\n"
             f"{self.snapshot.completed_tasks}/{self.snapshot.total_tasks} tasks   "
             f"{self.snapshot.running_tasks} running   "
+            f"{controller_label}"
             f"{self.snapshot.failed_tasks} failed   "
             f"[green]● live[/green] [dim]{self.refresh_seconds:g}s · updated {now}[/dim]"
         )
