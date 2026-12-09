@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Add native POSIX `swf run --detach`, with startup acknowledgement, independent
+  process session, persistent controller log and heartbeat, and final exit status.
+- Show detached controller health in status and the read-only monitor; allow
+  independent terminals to observe after the launching terminal closes.
+- Hold exclusive CLI controller ownership across initialization and all cycles.
+- Test actual terminal closure, launch-session termination, duplicate controllers,
+  worker failure and independent observation.
+
 ## 0.6.2
 
 simpleWorkflow 0.6.2 aligns execution, restart semantics and monitoring for

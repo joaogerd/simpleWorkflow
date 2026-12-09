@@ -343,6 +343,48 @@ by new workflows. See [legacy notes](docs/legacy.md).
 
 This project is licensed under the MIT License.
 
+## Run independently of the terminal
+
+On POSIX systems, start a native controller in its own operating-system session:
+
+```bash
+swf run /shared/case/workflow.yaml --detach
+```
+
+The command returns after the controller acquires exclusive ownership and publishes
+its PID, hostname, log path and initial heartbeat. No `nohup`, terminal multiplexer,
+shell background operator or external service is required. The controller inherits
+the launching environment and working directory. Activate the scientific environment
+before launching; do not update it during a campaign.
+
+Observe the same execution from any terminal with access to the workflow and state:
+
+```bash
+swf monitor /shared/case/workflow.yaml
+swf status /shared/case/workflow.yaml
+```
+
+`monitor` requires the optional `simpleworkflow[tui]` dependencies. Multiple monitors
+can read the persisted state; closing a monitor does not stop the controller.
+Different user accounts need filesystem read permissions for the workflow, state
+and logs. Use the same `--workdir` on every command if a custom state path was used.
+Shared storage must support the filesystem locking already required by swf.
+
+The controller writes `.simpleworkflow/controller.log` and atomically updates
+`controller.json`, including a heartbeat every two seconds and its final exit code.
+Status and the monitor show the host, PID and lifecycle status; a heartbeat older
+than 15 seconds is marked `UNRESPONSIVE`, not assumed to be safe to restart.
+The controller stays on the original host. This survives terminal/SSH closure,
+not host shutdown, administrative process cleanup or workflow failure. It does
+not automatically restart or resubmit jobs. Verify existing processes/PBS jobs
+before recovering an interrupted execution. A successful launch confirms startup,
+not successful completion of the scientific campaign.
+
+Foreground execution remains available without `--detach`. Foreground and detached
+CLI runs share a controller lock across initialization and all cycles, in addition
+to the existing engine lock. `--detach` rejects `--dry-run` and `--ui tui`; open a
+separate monitor instead.
+
 ## Contributing, support and publication readiness
 
 Contributions and bug reports are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md)
