@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+Consolidates detached execution, independent monitoring, TUI improvements and
+reproducible scientific workflow documentation, without changing the SQLite schema.
+
+- Preserve initialization tasks in the cyclic monitor and improve navigation,
+  structured artifact inspection and live monitoring.
+- Make configuration and template errors consistent and add a reproducible
+  scientific example and contributor documentation.
+- Tolerate controller metadata removal during concurrent observation.
 
 - Add native POSIX `swf run --detach`, with startup acknowledgement, independent
   process session, persistent controller log and heartbeat, and final exit status.
