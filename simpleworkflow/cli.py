@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import sqlite3
 import sys
 import traceback
@@ -86,6 +87,10 @@ def build_parser() -> argparse.ArgumentParser:
         _add_display_options(command_parser)
         if command == "run":
             command_parser.add_argument("--force", action="store_true")
+            command_parser.add_argument(
+                "--detach", action="store_true",
+                help="Start an independent controller; observe with swf monitor or status.",
+            )
             command_parser.add_argument("--dry-run", action="store_true")
             command_parser.add_argument(
                 "--ui",
@@ -460,6 +465,21 @@ def _run_interactive(config: dict[str, Any], args: argparse.Namespace) -> int:
         return engine_future.result()
 
 
+def _run_attached(config: dict[str, Any], args: argparse.Namespace, reporter: TerminalReporter) -> int:
+    mode = select_ui_mode(
+        args.ui,
+        stdin=sys.stdin,
+        stdout=sys.stdout,
+        term=os.environ.get("TERM"),
+        tui_available=tui_available(),
+    )
+    if mode == "tui":
+        if args.dry_run:
+            raise RuntimeError("--ui tui is not available with --dry-run; use --ui plain")
+        return _run_interactive(config, args)
+    return _run_plain(config, args, reporter)
+
+
 def _main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     config = load_workflow(args.workflow)
@@ -528,20 +548,37 @@ def _main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "run":
-        mode = select_ui_mode(
-            args.ui,
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            term=os.environ.get("TERM"),
-            tui_available=tui_available(),
-        )
-        if mode == "tui":
+        from .controller import ControllerLock, launch
+
+        workdir = _resolve_workdir(config, args.workdir)
+        if args.detach:
             if args.dry_run:
-                raise RuntimeError("--ui tui is not available with --dry-run; use --ui plain")
-            return _run_interactive(config, args)
-        return _run_plain(config, args, reporter)
+                raise ValueError("--detach cannot be combined with --dry-run")
+            if args.ui == "tui":
+                raise ValueError("--detach cannot use --ui tui; use swf monitor separately")
+            data = launch(args, workdir)
+            reporter.note(
+                f"Controller started: host={data['host']} pid={data['pid']} "
+                f"log={data['log']}"
+            )
+            monitor_command = ["swf", "monitor", args.workflow]
+            if args.workdir is not None:
+                monitor_command.extend(["--workdir", args.workdir])
+            reporter.note(f"Observe with: {shlex.join(monitor_command)}")
+            return 0
+        if args.dry_run:
+            return _run_attached(config, args, reporter)
+        with ControllerLock(workdir):
+            # Do not display metadata from a previous detached run as this run.
+            (workdir / "controller.json").unlink(missing_ok=True)
+            return _run_attached(config, args, reporter)
 
     if args.command == "status":
+        from .controller import describe
+
+        description = describe(_resolve_workdir(config, args.workdir))
+        if description:
+            reporter.note(description)
         initialization = _initialization_engine(config, args, reporter)
         if initialization is not None:
             try:
