@@ -31,9 +31,11 @@ def _write(path: Path, data: dict[str, Any]) -> None:
 
 def describe(workdir: Path) -> str | None:
     path = workdir / "controller.json"
-    if not path.exists():
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        # An attached run may remove metadata while a monitor is observing it.
         return None
-    data = json.loads(path.read_text(encoding="utf-8"))
     status = data["status"]
     if status == "RUNNING" and time.time() - data["heartbeat"] > 15:
         status = "UNRESPONSIVE (heartbeat stale; verify host/jobs before restarting)"

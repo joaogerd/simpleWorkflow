@@ -152,3 +152,12 @@ def test_monitor_closes_while_detached_worker_continues(tmp_path: Path) -> None:
     asyncio.run(observe())
     assert wait_finished(workdir / 'controller.json')['status'] == 'SUCCESS'
     assert (tmp_path / 'done').exists()
+
+
+def test_controller_metadata_disappears_during_observation(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
+    path = tmp_path / "controller.json"
+    path.write_text("{}")
+    with patch.object(Path, "read_text", side_effect=FileNotFoundError):
+        assert describe(tmp_path) is None
