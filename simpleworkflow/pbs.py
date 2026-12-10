@@ -5,14 +5,13 @@ from __future__ import annotations
 import re
 import shlex
 import subprocess
-import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from .executor import ExecutionResult
 from .runs import write_durable_json
-from .termination import requested_signal
+from .termination import interruptible_sleep, requested_signal
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _JOB_ID = re.compile(r"(?m)^\s*([0-9]+(?:\.[A-Za-z0-9_.-]+)?)\s*$")
@@ -370,7 +369,7 @@ class PbsExecutor:
                             f"{_QSTAT_ATTEMPTS} failed qstat attempts"
                         )
                         return self._unknown_result(base_metadata, reason)
-                    time.sleep(interval)
+                    interruptible_sleep(interval)
                     continue
 
                 status_output = f"{status.stdout}\n{status.stderr}"
@@ -385,7 +384,7 @@ class PbsExecutor:
                             f"{_QSTAT_ATTEMPTS} unsuccessful qstat responses"
                         )
                         return self._unknown_result(base_metadata, reason)
-                    time.sleep(interval)
+                    interruptible_sleep(interval)
                     continue
 
                 consecutive_query_failures = 0
@@ -398,7 +397,7 @@ class PbsExecutor:
                         )
                         return self._unknown_result(base_metadata, reason)
                     return ExecutionResult(return_code=result, metadata=base_metadata)
-                time.sleep(interval)
+                interruptible_sleep(interval)
         except KeyboardInterrupt:
             cancel_command = [*qdel, job_id]
             cancellation: dict[str, Any] = {

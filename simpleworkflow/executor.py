@@ -168,9 +168,9 @@ class LocalExecutor:
                     else:
                         deadline = None if timeout is None else time.monotonic() + timeout
                         while True:
-                            signum = requested_signal()
-                            if signum is not None:
-                                raise _TerminationSignal(signum)
+                            pending_signal = requested_signal()
+                            if pending_signal is not None:
+                                raise _TerminationSignal(pending_signal)
                             remaining = None if deadline is None else deadline - time.monotonic()
                             if remaining is not None and remaining <= 0:
                                 raise subprocess.TimeoutExpired(list(argv), timeout or 0)
