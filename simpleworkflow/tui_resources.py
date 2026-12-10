@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -101,6 +101,13 @@ def _append_unique(
 ) -> None:
     if item.path in seen:
         return
+    keys = {resource.key for resource in resources}
+    if item.key in keys:
+        base = item.key
+        index = 2
+        while f"{base}:{index}" in keys:
+            index += 1
+        item = replace(item, key=f"{base}:{index}", label=f"{item.label} ({item.path.name})")
     seen.add(item.path)
     resources.append(item)
 
