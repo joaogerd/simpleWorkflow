@@ -12,6 +12,7 @@ from typing import Any
 
 from .executor import ExecutionResult
 from .runs import write_durable_json
+from .termination import requested_signal
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _JOB_ID = re.compile(r"(?m)^\s*([0-9]+(?:\.[A-Za-z0-9_.-]+)?)\s*$")
@@ -346,6 +347,8 @@ class PbsExecutor:
 
         try:
             while True:
+                if requested_signal() is not None:
+                    raise KeyboardInterrupt
                 try:
                     status = subprocess.run(
                         [*qstat, "-xf", job_id],

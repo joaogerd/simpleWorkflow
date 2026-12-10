@@ -32,6 +32,7 @@ from .signature import (
 )
 from .state import WorkflowState
 from .templates import render_template
+from .termination import requested_signal
 
 INVALID_INPUT_EXIT_CODE = 2
 INVALID_OUTPUT_EXIT_CODE = 3
@@ -472,6 +473,10 @@ class WorkflowEngine:
         run_status = "interrupted"
         try:
             for task_name in self.plan():
+                signum = requested_signal()
+                if signum is not None:
+                    exit_code = 128 + signum
+                    break
                 task = task_map[task_name]
                 executor_name = str(task.get("executor", "local"))
                 dependencies = task.get("depends_on", []) or []

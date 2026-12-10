@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from .runs import write_durable_json
+from .termination import current_request, requested_signal
 
 
 class _TerminationSignal(Exception):
@@ -162,7 +163,24 @@ class LocalExecutor:
                 except ValueError:
                     previous_handlers = {}
                 try:
-                    return_code = process.wait(timeout=timeout)
+                    if current_request() is None:
+                        return_code = process.wait(timeout=timeout)
+                    else:
+                        deadline = None if timeout is None else time.monotonic() + timeout
+                        while True:
+                            signum = requested_signal()
+                            if signum is not None:
+                                raise _TerminationSignal(signum)
+                            remaining = None if deadline is None else deadline - time.monotonic()
+                            if remaining is not None and remaining <= 0:
+                                raise subprocess.TimeoutExpired(list(argv), timeout or 0)
+                            try:
+                                return_code = process.wait(
+                                    timeout=0.1 if remaining is None else min(0.1, remaining)
+                                )
+                                break
+                            except subprocess.TimeoutExpired:
+                                continue
                 except subprocess.TimeoutExpired:
                     timed_out = True
                     os.killpg(process.pid, signal.SIGTERM)
