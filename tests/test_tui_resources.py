@@ -438,3 +438,22 @@ def test_pbs_redirect_discovery_accepts_compact_and_append_forms(
 
     assert by_key["pbs_stdout"].path == stdout
     assert by_key["pbs_stderr"].path == stderr
+
+
+def test_multiple_operational_manifests_keep_distinct_resources(tmp_path: Path) -> None:
+    manifests = []
+    logs = []
+    for index in range(2):
+        log = tmp_path / f"job-{index}.out"
+        log.write_text("output")
+        manifest = tmp_path / f"job-{index}.json"
+        manifest.write_text(json.dumps({"job_id": str(index), "stdout": str(log)}))
+        manifests.append(str(manifest))
+        logs.append(log)
+    attempt = _attempt(
+        tmp_path / "attempt",
+        metadata={"artifacts": {"outputs": {"required": manifests}}},
+    )
+    resources = discover_attempt_resources(_task(attempt), attempt, {})
+    assert len({r.key for r in resources}) == len(resources)
+    assert [r.path for r in resources if r.key.startswith("pbs_stdout")] == logs

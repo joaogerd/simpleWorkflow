@@ -156,7 +156,7 @@ def test_pbs_interrupt_requests_qdel_and_records_cancellation(
         raise KeyboardInterrupt
 
     monkeypatch.setattr("simpleworkflow.pbs.subprocess.run", fake_run)
-    monkeypatch.setattr("simpleworkflow.pbs.time.sleep", interrupt_sleep)
+    monkeypatch.setattr("simpleworkflow.termination.time.sleep", interrupt_sleep)
 
     attempt = tmp_path / "attempt"
     attempt.mkdir()

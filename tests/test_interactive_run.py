@@ -177,3 +177,55 @@ def test_tui_run_keeps_textual_on_main_thread_and_engine_in_worker(
     assert len(engine_threads) == 1
     assert engine_threads[0] is not threading.main_thread()
     assert engine_threads[0].name.startswith("simpleworkflow-engine")
+
+
+def test_attached_tui_sigterm_stops_local_worker(tmp_path: Path) -> None:
+    import json
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    import yaml
+
+    workflow = tmp_path / "workflow.yaml"
+    started = tmp_path / "started"
+    finished = tmp_path / "finished"
+    workflow.write_text(yaml.safe_dump({
+        "workflow": {"name": "signal_test"},
+        "tasks": [{"name": "slow", "argv": [sys.executable, "-c",
+            f"from pathlib import Path; import time; Path({str(started)!r}).touch(); "
+            f"time.sleep(10); Path({str(finished)!r}).touch()"]}],
+    }))
+    script = (
+        "import simpleworkflow.cli as c; "
+        "c.tui_available = lambda: True; "
+        "c._launch_monitor = lambda *a, **k: None; "
+        f"raise SystemExit(c.main(['run', {str(workflow)!r}, '--ui', 'tui']))"
+    )
+    process = subprocess.Popen([sys.executable, "-c", script])
+    try:
+        deadline = time.monotonic() + 10
+        while not started.exists():
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        os.kill(process.pid, signal.SIGTERM)
+        assert process.wait(timeout=8) == 143
+        assert not finished.exists()
+        records = list((tmp_path / ".simpleworkflow").rglob("process.json"))
+        assert len(records) == 1
+        pid = json.loads(records[0].read_text())["pid"]
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+        state = WorkflowState(
+            tmp_path / ".simpleworkflow" / "state.sqlite3",
+            workflow_name="signal_test", source_path=workflow, read_only=True,
+        )
+        try:
+            assert state.get_status("slow") == "failed"
+        finally:
+            state.close()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
