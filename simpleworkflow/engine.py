@@ -22,7 +22,7 @@ from .lifecycle import (
 )
 from .locking import WorkflowLock
 from .pbs import PbsExecutor
-from .provenance import build_attempt_metadata
+from .provenance import build_artifact_metadata, build_attempt_metadata
 from .runs import AttemptPaths, RunRecorder
 from .signature import (
     SIGNATURE_SCHEMA_VERSION,
@@ -31,22 +31,13 @@ from .signature import (
     legacy_signature_compatible,
 )
 from .state import WorkflowState
+from .templates import render_template
+from .termination import requested_signal
 
 INVALID_INPUT_EXIT_CODE = 2
 INVALID_OUTPUT_EXIT_CODE = 3
 BLOCKED_EXIT_CODE = 4
 UNKNOWN_EXIT_CODE = 5
-
-
-def render_template(text: str, context: dict[str, Any]) -> str:
-    """Render one string from the workflow context with a useful error."""
-    try:
-        return text.format(**context)
-    except KeyError as error:
-        missing = error.args[0]
-        raise ValueError(f"Unknown context placeholder {{{missing}}} in {text!r}.") from error
-    except ValueError as error:
-        raise ValueError(f"Invalid context template {text!r}: {error}") from error
 
 
 def render_argv(argv: list[str], context: dict[str, Any]) -> list[str]:
@@ -482,6 +473,10 @@ class WorkflowEngine:
         run_status = "interrupted"
         try:
             for task_name in self.plan():
+                signum = requested_signal()
+                if signum is not None:
+                    exit_code = 128 + signum
+                    break
                 task = task_map[task_name]
                 executor_name = str(task.get("executor", "local"))
                 dependencies = task.get("depends_on", []) or []
@@ -619,6 +614,7 @@ class WorkflowEngine:
                         "status": RUNNING,
                         "command": {"argv": argv, "cwd": str(cwd) if cwd else None, "env": env},
                         "signature": signature.value,
+                        "artifacts": build_artifact_metadata(artifacts),
                     },
                 )
                 self.state.record_attempt_started(

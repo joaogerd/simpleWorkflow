@@ -146,7 +146,7 @@ def test_tui_dry_run_is_rejected_without_creating_state(
     assert not (tmp_path / ".simpleworkflow").exists()
 
 
-def test_tui_run_keeps_engine_execution_on_main_thread(
+def test_tui_run_keeps_textual_on_main_thread_and_engine_in_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     workflow = tmp_path / "workflow.yaml"
@@ -157,19 +157,75 @@ def test_tui_run_keeps_engine_execution_on_main_thread(
         "    argv: ['python', '-c', 'print(123)']\n",
         encoding="utf-8",
     )
-    observed_threads: list[threading.Thread] = []
+    engine_threads: list[threading.Thread] = []
+    monitor_threads: list[threading.Thread] = []
     original_run_plain = cli._run_plain
 
     def observed_run_plain(*args: object, **kwargs: object) -> int:
-        observed_threads.append(threading.current_thread())
+        engine_threads.append(threading.current_thread())
         return original_run_plain(*args, **kwargs)
 
-    def close_monitor(*args: object, **kwargs: object) -> None:
-        return None
+    def observed_monitor(*args: object, **kwargs: object) -> None:
+        monitor_threads.append(threading.current_thread())
 
     monkeypatch.setattr(cli, "tui_available", lambda: True)
     monkeypatch.setattr(cli, "_run_plain", observed_run_plain)
-    monkeypatch.setattr(cli, "_launch_monitor", close_monitor)
+    monkeypatch.setattr(cli, "_launch_monitor", observed_monitor)
 
     assert cli.main(["run", str(workflow), "--ui", "tui", "--color", "never"]) == 0
-    assert observed_threads == [threading.main_thread()]
+    assert monitor_threads == [threading.main_thread()]
+    assert len(engine_threads) == 1
+    assert engine_threads[0] is not threading.main_thread()
+    assert engine_threads[0].name.startswith("simpleworkflow-engine")
+
+
+def test_attached_tui_sigterm_stops_local_worker(tmp_path: Path) -> None:
+    import json
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    import yaml
+
+    workflow = tmp_path / "workflow.yaml"
+    started = tmp_path / "started"
+    finished = tmp_path / "finished"
+    workflow.write_text(yaml.safe_dump({
+        "workflow": {"name": "signal_test"},
+        "tasks": [{"name": "slow", "argv": [sys.executable, "-c",
+            f"from pathlib import Path; import time; Path({str(started)!r}).touch(); "
+            f"time.sleep(10); Path({str(finished)!r}).touch()"]}],
+    }))
+    script = (
+        "import simpleworkflow.cli as c; "
+        "c.tui_available = lambda: True; "
+        "c._launch_monitor = lambda *a, **k: None; "
+        f"raise SystemExit(c.main(['run', {str(workflow)!r}, '--ui', 'tui']))"
+    )
+    process = subprocess.Popen([sys.executable, "-c", script])
+    try:
+        deadline = time.monotonic() + 10
+        while not started.exists():
+            assert process.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        os.kill(process.pid, signal.SIGTERM)
+        assert process.wait(timeout=8) == 143
+        assert not finished.exists()
+        records = list((tmp_path / ".simpleworkflow").rglob("process.json"))
+        assert len(records) == 1
+        pid = json.loads(records[0].read_text())["pid"]
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)
+        state = WorkflowState(
+            tmp_path / ".simpleworkflow" / "state.sqlite3",
+            workflow_name="signal_test", source_path=workflow, read_only=True,
+        )
+        try:
+            assert state.get_status("slow") == "failed"
+        finally:
+            state.close()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
